@@ -23,7 +23,8 @@
     <div>
       <label>首都名：<input type="text" id="input4" required></label>
     </div>
-<canvas id="flag" width="160" height="160"></canvas>
+<canvas id="flag" width="160" height="160" style="border: 2px solid #333;"></canvas>
+    <p>↑click to draw</p>
     <button type="submit" id="submit-btn">決定</button>
   </form>
 
@@ -66,7 +67,7 @@ matrix[xx][yy] += 1;
      ctx.fillStyle = '#9DCCE0';
   }
 
-  ctx.fillRect(xx*10, xx*10, 10, 10);
+  ctx.fillRect(xx*10, yy*10, 10, 10);
 
 });
     // FFFFFF のようなランダムな6桁の16進数RGB文字列を生成する関数
