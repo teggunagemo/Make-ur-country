@@ -23,20 +23,52 @@
     <div>
       <label>首都名：<input type="text" id="input4" required></label>
     </div>
-
+<canvas id="flag" width="160" height="160"></canvas>
     <button type="submit" id="submit-btn">決定</button>
   </form>
 
   <script>
     const SUPABASE_URL = 'https://qmtokeiqblcdcfqvpdzg.supabase.co';
     const SUPABASE_ANON_KEY = 'sb_publishable_TmSpj-OvbgolXIQOck0l_A_PVke17LC';
-
+const matrix = Array.from({ length: 16 }, () => Array(16).fill(0));
     // ログアウト処理
     document.getElementById('logout-btn').addEventListener('click', () => {
       localStorage.removeItem('sb_access_token');
       window.location.href = './index.html';
     });
+    const canvas = document.getElementById('flag')
+      const ctx = canvas.getContext('2d');
+canvas.addEventListener('click', (e) => {
+  const x = e.offsetX;
+  const y = e.offsetY;
+  const xx = (x - x % 10)/10;
+    const yy = (y - y % 10)/10;
+matrix[xx][yy] += 1;
+  if(matrix[xx][yy] == 8){
+    matrix[xx][yy] = 0;
+  }
+  switch(matrix[xx][yy]){
+    case 0:
+          ctx.fillStyle = '#FFFFFF';
+    case 1:
+      ctx.fillStyle = '#FF0000';
+    case 2:
+           ctx.fillStyle = '#0000FF';
+    case 3:
+     ctx.fillStyle = '#007A5E';
+    case 4:
+     ctx.fillStyle = '#FFFF00';
+    case 5:
+     ctx.fillStyle = '##FFCE00';
+    case 6:
+     ctx.fillStyle = '#000000';
+    case 7:
+     ctx.fillStyle = '#9DCCE0';
+  }
 
+  ctx.fillRect(xx*10, xx*10, 10, 10);
+
+});
     // FFFFFF のようなランダムな6桁の16進数RGB文字列を生成する関数
     function generateRandomCid() {
       const num = Math.floor(Math.random() * 0x1000000);
