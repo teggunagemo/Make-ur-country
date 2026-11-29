@@ -51,7 +51,8 @@
     const infoBar = document.getElementById('info-bar');
     const canvas = document.getElementById('map-canvas');
     const ctx = canvas.getContext('2d');
-  let mapmode = 0;
+
+    let mapmode = 0;
     let mode = 0;
     let worldTiles = Array.from({ length: TOTAL_TILES }, (_, i) => ({
       x: i % MAP_SIZE,
@@ -127,23 +128,20 @@
       ctx.fillStyle = '#263238';
       ctx.fillRect(0, MAP_PIXEL_SIZE, MAP_PIXEL_SIZE, canvas.height - MAP_PIXEL_SIZE);
 
-      // mode === 0 のときの描画（例: x 500..600, y 0..50 のパネル表示）
-      if (mode === 0) {
-        ctx.fillStyle = '#2e7d32';
-        ctx.fillRect(500, 0, 100, 50);
+      // ボタン1: マップ（x: 500..600, y: 0..50）
+      ctx.fillStyle = mode === 0 ? '#2e7d32' : '#37474f';
+      ctx.fillRect(500, 0, 100, 50);
 
-      }
-        if (mode === 1) {
-        ctx.fillStyle = '#2e7d32';
-        ctx.fillRect(550, 0, 100, 50);
+      // ボタン2: クラフト（x: 500..600, y: 50..100）
+      ctx.fillStyle = mode === 1 ? '#2e7d32' : '#37474f';
+      ctx.fillRect(500, 50, 100, 50);
 
-      }    
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 14px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('マップ', 550, 25);
-              ctx.fillText('クラフト', 600, 25)
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('マップ', 550, 25);
+      ctx.fillText('クラフト', 550, 75);
     }
 
     function renderMap() {
@@ -194,14 +192,14 @@
         if (px >= 500 && px <= 600 && py >= 0 && py <= 50) {
           mode = 0;
           mapmode = 0;
-          infoBar.textContent = 'mode を 0 に切り替えました';
+          infoBar.textContent = 'マップモード（mode=0）に切り替えました';
           renderMap();
           return;
         }
         if (px >= 500 && px <= 600 && py >= 50 && py <= 100) {
-          mode =1;
-          mapmode = 1:
-          infoBar.textContent = 'mode を 1 に切り替えました';
+          mode = 1;
+          mapmode = 1;
+          infoBar.textContent = 'クラフトモード（mode=1）に切り替えました';
           renderMap();
           return;
         }
