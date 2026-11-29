@@ -17,7 +17,6 @@
       border: 2px solid #333;
       width: 500px;
       height: 500px;
-      image-rendering: pixelated;
       background: #222;
       cursor: pointer;
       display: block;
@@ -35,8 +34,8 @@
     <span id="my-country-info">読み込み中...</span>
   </div>
 
-  <!-- 100x100 マスを 500x500px で表示 -->
-  <canvas id="map-canvas" width="500" height="500"></canvas>
+  <!-- 最初から 500x500 ピクセル（1マス = 5x5px） -->
+  <canvas id="map-canvas" width="600" height="600"></canvas>
   <div id="info-bar">待機中...</div>
 
   <script>
@@ -45,6 +44,7 @@
 
     const MAP_SIZE = 100;
     const TOTAL_TILES = MAP_SIZE * MAP_SIZE;
+    const TILE_SIZE = 5; // 500 / 100 = 5px
 
     const statusSpan = document.getElementById('my-country-info');
     const infoBar = document.getElementById('info-bar');
@@ -117,7 +117,7 @@
     }
 
     function renderMap() {
-      ctx.clearRect(0, 0, MAP_SIZE, MAP_SIZE);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       for (const tile of worldTiles) {
         if (tile.unitid > 0) {
@@ -127,13 +127,18 @@
         } else {
           ctx.fillStyle = '#90ee90';
         }
-        ctx.fillRect(tile.x, tile.y, 1, 1);
+        ctx.fillRect(tile.x * TILE_SIZE, tile.y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
       }
 
-      // 選択中のマスに枠線を表示
+      // 選択中のマス（5x5px）に枠線を表示
       ctx.strokeStyle = '#ff1744';
-      ctx.lineWidth = 0.25;
-      ctx.strokeRect(selectedX, selectedY, 1, 1);
+      ctx.lineWidth = 2;
+      ctx.strokeRect(
+        selectedX * TILE_SIZE + 1,
+        selectedY * TILE_SIZE + 1,
+        TILE_SIZE - 2,
+        TILE_SIZE - 2
+      );
     }
 
     function updateInfoBar(x, y) {
@@ -147,8 +152,10 @@
 
     canvas.addEventListener('click', (e) => {
       const rect = canvas.getBoundingClientRect();
-      const x = Math.floor(((e.clientX - rect.left) / rect.width) * MAP_SIZE);
-      const y = Math.floor(((e.clientY - rect.top) / rect.height) * MAP_SIZE);
+      const px = ((e.clientX - rect.left) / rect.width) * canvas.width;
+      const py = ((e.clientY - rect.top) / rect.height) * canvas.height;
+      const x = Math.floor(px / TILE_SIZE);
+      const y = Math.floor(py / TILE_SIZE);
       if (x < 0 || x >= MAP_SIZE || y < 0 || y >= MAP_SIZE) return;
 
       selectedX = x;
@@ -191,7 +198,7 @@
       }
 
       statusSpan.textContent = myCountry
-        ? `自国: ${myCountry.country_name} (ID: ${myCountry.id}),(Money: ${myCountry.money})`
+        ? `自国: ${myCountry.country_name} (ID: ${myCountry.id})`
         : `ログイン中: ${user.email}`;
 
       worldTiles = await fetchAllTiles(headers);
@@ -203,29 +210,6 @@
       console.error(err);
       statusSpan.textContent = 'エラー: ' + err.message;
     });
-    
- function runAtZeroSeconds(task) {
-      function scheduleNext() {
-        const now = new Date();
-        const delay = (60 - now.getSeconds()) * 1000 - now.getMilliseconds();
-
-        setTimeout(() => {
-          task();
-          scheduleNext();
-        }, delay);
-      }
-      scheduleNext();
-    }
-
-    // 実行開始
-    runAtZeroSeconds(updateText);
-    
-    function updatestatus(){
-            statusSpan.textContent = myCountry
-        ? `自国: ${myCountry.country_name} (ID: ${myCountry.id}),(Money: ${myCountry.money})`
-        : `ログイン中: ${user.email}`;
-    }
-    runAtZeroSeconds(updatestatus);
   </script>
 
 </body>
