@@ -51,7 +51,7 @@
     const infoBar = document.getElementById('info-bar');
     const canvas = document.getElementById('map-canvas');
     const ctx = canvas.getContext('2d');
-
+  let mapmode = 0;
     let mode = 0;
     let worldTiles = Array.from({ length: TOTAL_TILES }, (_, i) => ({
       x: i % MAP_SIZE,
@@ -132,12 +132,18 @@
         ctx.fillStyle = '#2e7d32';
         ctx.fillRect(500, 0, 100, 50);
 
+      }
+        if (mode === 1) {
+        ctx.fillStyle = '#2e7d32';
+        ctx.fillRect(550, 0, 100, 50);
+
+      }    
         ctx.fillStyle = '#ffffff';
         ctx.font = 'bold 14px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('MODE 0', 550, 25);
-      }
+        ctx.fillText('マップ', 550, 25);
+              ctx.fillText('クラフト', 600, 25)
     }
 
     function renderMap() {
@@ -187,11 +193,18 @@
       if (px >= MAP_PIXEL_SIZE || py >= MAP_PIXEL_SIZE) {
         if (px >= 500 && px <= 600 && py >= 0 && py <= 50) {
           mode = 0;
+          mapmode = 0;
           infoBar.textContent = 'mode を 0 に切り替えました';
           renderMap();
           return;
         }
-
+        if (px >= 500 && px <= 600 && py >= 50 && py <= 100) {
+          mode =1;
+          mapmode = 1:
+          infoBar.textContent = 'mode を 1 に切り替えました';
+          renderMap();
+          return;
+        }
         infoBar.textContent = `拡張領域クリック: (${Math.floor(px)}, ${Math.floor(py)}) [mode=${mode}]`;
         return;
       }
