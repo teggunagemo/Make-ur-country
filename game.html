@@ -15,8 +15,8 @@
     }
     #map-canvas {
       border: 2px solid #333;
-      width: 500px;
-      height: 500px;
+      width: 600px;
+      height: 600px;
       background: #222;
       cursor: pointer;
       display: block;
@@ -34,7 +34,7 @@
     <span id="my-country-info">読み込み中...</span>
   </div>
 
-  <!-- 最初から 500x500 ピクセル（1マス = 5x5px） -->
+  <!-- 左 500x500: マップ領域（1マス = 5x5px）/ 右・下: 拡張領域（全体 600x600） -->
   <canvas id="map-canvas" width="600" height="600"></canvas>
   <div id="info-bar">待機中...</div>
 
@@ -45,12 +45,14 @@
     const MAP_SIZE = 100;
     const TOTAL_TILES = MAP_SIZE * MAP_SIZE;
     const TILE_SIZE = 5; // 500 / 100 = 5px
+    const MAP_PIXEL_SIZE = MAP_SIZE * TILE_SIZE; // 500px
 
     const statusSpan = document.getElementById('my-country-info');
     const infoBar = document.getElementById('info-bar');
     const canvas = document.getElementById('map-canvas');
     const ctx = canvas.getContext('2d');
-let mode = 0;
+
+    let mode = 0;
     let worldTiles = Array.from({ length: TOTAL_TILES }, (_, i) => ({
       x: i % MAP_SIZE,
       y: Math.floor(i / MAP_SIZE),
@@ -116,6 +118,28 @@ let mode = 0;
       return tiles;
     }
 
+    function renderExtension() {
+      // 右側拡張領域（x: 500..600, y: 0..600）の背景
+      ctx.fillStyle = '#1e242b';
+      ctx.fillRect(MAP_PIXEL_SIZE, 0, canvas.width - MAP_PIXEL_SIZE, canvas.height);
+
+      // 下側拡張領域（x: 0..500, y: 500..600）の背景
+      ctx.fillStyle = '#263238';
+      ctx.fillRect(0, MAP_PIXEL_SIZE, MAP_PIXEL_SIZE, canvas.height - MAP_PIXEL_SIZE);
+
+      // mode === 0 のときの描画（例: x 500..600, y 0..50 のパネル表示）
+      if (mode === 0) {
+        ctx.fillStyle = '#2e7d32';
+        ctx.fillRect(500, 0, 100, 50);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 14px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('MODE 0', 550, 25);
+      }
+    }
+
     function renderMap() {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
@@ -139,9 +163,8 @@ let mode = 0;
         TILE_SIZE - 2,
         TILE_SIZE - 2
       );
-      if(mode = 0){
-        //600*600にキャンバスを拡張したので、その拡張部の描画
-      }
+
+      renderExtension();
     }
 
     function updateInfoBar(x, y) {
@@ -157,16 +180,26 @@ let mode = 0;
       const rect = canvas.getBoundingClientRect();
       const px = ((e.clientX - rect.left) / rect.width) * canvas.width;
       const py = ((e.clientY - rect.top) / rect.height) * canvas.height;
+
+      if (px < 0 || px >= canvas.width || py < 0 || py >= canvas.height) return;
+
+      // 拡張領域（x: 500..600 または y: 500..600）をクリックした場合
+      if (px >= MAP_PIXEL_SIZE || py >= MAP_PIXEL_SIZE) {
+        if (px >= 500 && px <= 600 && py >= 0 && py <= 50) {
+          mode = 0;
+          infoBar.textContent = 'mode を 0 に切り替えました';
+          renderMap();
+          return;
+        }
+
+        infoBar.textContent = `拡張領域クリック: (${Math.floor(px)}, ${Math.floor(py)}) [mode=${mode}]`;
+        return;
+      }
+
       const x = Math.floor(px / TILE_SIZE);
       const y = Math.floor(py / TILE_SIZE);
-
-      if (x < 0 || x >=600 || y < 0 || y >=600) return;
-      if(x >= 500 && x <= 600){
-        if(y <= 50){
-          mode = 0;
-        }
-      }
       if (x < 0 || x >= MAP_SIZE || y < 0 || y >= MAP_SIZE) return;
+
       selectedX = x;
       selectedY = y;
       updateInfoBar(x, y);
