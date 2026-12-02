@@ -8,6 +8,18 @@ async function hashPassword(password) {
 
 export default {
   async fetch(request, env) {
+    // GitHub Pagesからのアクセスを許可する設定（CORS）
+    const corsHeaders = {
+      "Access-Control-Allow-Origin": "https://teggunagemo.github.io",
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type",
+    };
+
+    // ブラウザが事前に送ってくる確認リクエスト（プリフライト）にOKを返す
+    if (request.method === "OPTIONS") {
+      return new Response(null, { headers: corsHeaders });
+    }
+
     const url = new URL(request.url);
 
     // "/register" へのPOSTリクエストを受け取ったときの登録処理
@@ -16,7 +28,10 @@ export default {
         const { id, password, countryid } = await request.json();
 
         if (!id || !password) {
-          return Response.json({ error: "IDとパスワードは必須です" }, { status: 400 });
+          return Response.json(
+            { error: "IDとパスワードは必須です" },
+            { status: 400, headers: corsHeaders }
+          );
         }
 
         const hashedPassword = await hashPassword(password);
@@ -27,16 +42,24 @@ export default {
           .bind(id, hashedPassword, countryid || null)
           .run();
 
-        return Response.json({ success: true }, { status: 201 });
+        return Response.json(
+          { success: true },
+          { status: 201, headers: corsHeaders }
+        );
       } catch (err) {
         if (err.message?.includes("UNIQUE constraint failed")) {
-          return Response.json({ error: "このIDはすでに使用されています" }, { status: 409 });
+          return Response.json(
+            { error: "このIDはすでに使用されています" },
+            { status: 409, headers: corsHeaders }
+          );
         }
-        return Response.json({ error: "サーバーエラーが発生しました" }, { status: 500 });
+        return Response.json(
+          { error: "サーバーエラーが発生しました" },
+          { status: 500, headers: corsHeaders }
+        );
       }
     }
 
-    // それ以外のアクセスはゲームのHTMLや画像などの静的ファイルを返す
-    return env.ASSETS.fetch(request);
+    return new Response("Not Found", { status: 404, headers: corsHeaders });
   },
 };
