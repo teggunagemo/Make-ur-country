@@ -31,6 +31,15 @@ export class GameWorld extends DurableObject {
 
   // /start-world へのアクセス応答
   async fetch() {
+        const url = new URL(request.url);
+
+    // マップ全体と国一覧をJSONで返す
+    if (url.pathname === "/map") {
+      return Response.json({
+        worldmap: this.worldmap,
+        countries: Array.from(this.countries.values()),
+      });
+    }
     return new Response(
       `OK. Loaded ${this.countries.size} countries and ${this.worldmap.length} map rows.`
     );
@@ -154,6 +163,13 @@ export class GameWorld extends DurableObject {
 
     if (response.ok) {
       this.dirtyRows.clear();
+                localStorage.setItem("myUserId", id);
+          localStorage.setItem("myCountryId", data.territory.countryid);
+          localStorage.setItem("myShutoX", data.territory.shutox);
+          localStorage.setItem("myShutoY", data.territory.shutoy);
+
+          // game.html へ移動
+          window.location.href = "game.html";
     } else {
       throw new Error(`world_map保存失敗: ${await response.text()}`);
     }
@@ -414,9 +430,15 @@ export default {
 
     // ② Durable Objectの毎分タイマーを起動（GET /start-world）
     if (url.pathname === "/start-world") {
+          // ③ 現在の100×100マップと国一覧を取得（GET /map）
+    if (url.pathname === "/map" && request.method === "GET") {
       const id = env.GAME_WORLD.idFromName("main-world");
       const stub = env.GAME_WORLD.get(id);
-      return await stub.fetch(request);
+      const res = await stub.fetch(request);
+      const data = await res.json();
+      return Response.json(data, { headers: corsHeaders });
+    }
+
     }
 
     return new Response("Not Found", { status: 404, headers: corsHeaders });
