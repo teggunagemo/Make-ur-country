@@ -13,7 +13,7 @@
       "database_name": "account",
       "database_id": "ebc79ea9-d06a-4efa-a6b6-20948a98dc1e"
     }
-  ]
+  ],
   "durable_objects": {
     "bindings": [
       {
