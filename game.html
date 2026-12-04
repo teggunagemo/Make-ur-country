@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>Make ur country - マップ</title>
+  <style>
+    body {
+      font-family: sans-serif;
+      background-color: #222;
+      color: #fff;
+      text-align: center;
+      margin: 20px;
+    }
+    canvas {
+      border: 2px solid #888;
+      background-color: #111;
+      image-rendering: pixelated; /* ドットをくっきり表示 */
+    }
+    .legend {
+      margin: 10px 0;
+      font-size: 14px;
+    }
+    .box {
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      vertical-align: middle;
+      margin-right: 4px;
+    }
+  </style>
+</head>
+<body>
+  <h2>ワールドマップ (100 × 100)</h2>
+  <p id="playerInfo">読み込み中...</p>
+
+  <div class="legend">
+    <span><i class="box" style="background:#ff4444;"></i>自分の領土</span>　
+    <span><i class="box" style="background:#ffdd00;"></i>自分の首都</span>　
+    <span><i class="box" style="background:#4488ff;"></i>他国の領土</span>　
+    <span><i class="box" style="background:#2e5a2e;"></i>空き地</span>
+  </div>
+
+  <!-- 1マス6px × 100マス = 600×600px のキャンバス -->
+  <canvas id="mapCanvas" width="600" height="600"></canvas>
+
+  <script>
+    const WORKER_URL = "https://workers.dev";
+    const canvas = document.getElementById("mapCanvas");
+    const ctx = canvas.getContext("2d");
+    const TILE_SIZE = 6; // 1マスの大きさ（6px）
+
+    // 保存した自分のプレイヤー情報を取得
+    const myUserId = localStorage.getItem("myUserId") || "ゲスト";
+    const myCountryId = Number(localStorage.getItem("myCountryId") || 0);
+    const myShutoX = Number(localStorage.getItem("myShutoX") ?? -1);
+    const myShutoY = Number(localStorage.getItem("myShutoY") ?? -1);
+
+    document.getElementById("playerInfo").textContent =
+      `プレイヤー: ${myUserId} / 国ID: ${myCountryId} / 首都座標: (${myShutoX}, ${myShutoY})`;
+
+    // マップデータを取得して描画する関数
+    async function loadAndDrawMap() {
+      try {
+        const res = await fetch(`${WORKER_URL}/map`);
+        const data = await res.json();
+        const grid = data.worldmap;
+
+        if (!grid || grid.length === 0) {
+          alert("マップデータがまだ空です");
+          return;
+        }
+
+        // 100 × 100 マスを1マスずつ色塗り
+        for (let y = 0; y < 100; y++) {
+          for (let x = 0; x < 100; x++) {
+            const hex = grid[y][x]; // 例: "10F01"
+            // 2〜3文字目（保有ID）を10進数に変換
+            const ownerId = parseInt(hex.slice(1, 3), 16);
+
+            if (x === myShutoX && y === myShutoY) {
+              ctx.fillStyle = "#ffdd00"; // 自分の首都（黄色）
+            } else if (ownerId === myCountryId && myCountryId !== 0) {
+              ctx.fillStyle = "#ff4444"; // 自分の領土（赤色）
+            } else if (ownerId !== 0) {
+              ctx.fillStyle = "#4488ff"; // 他国の領土（青色）
+            } else {
+              ctx.fillStyle = "#2e5a2e"; // 空き地（緑色）
+            }
+
+            ctx.fillRect(x * TILE_SIZE, y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+          }
+        }
+      } catch (err) {
+        console.error("マップ読み込みエラー:", err);
+      }
+    }
+
+    // ページを開いたらすぐ描画し、その後1分ごとに自動更新
+    loadAndDrawMap();
+    setInterval(loadAndDrawMap, 60_000);
+  </script>
+</body>
+</html>
