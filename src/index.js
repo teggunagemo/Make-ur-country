@@ -9,17 +9,17 @@ async function hashPassword(password) {
 }
 
 // ==========================================
-// 1. Durable Object（countries & world_map と連携＆毎分実行）
+// 1. Durable Object（ゲーム世界の管理・毎分実行）
 // ==========================================
 export class GameWorld extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.env = env;
-    this.countries = new Map(); // 全国家データ（キーは id）
-    this.worldmap = [];         // 100×100の二次元配列 worldmap[y][x]
-    this.dirtyRows = new Set(); // 変化があったY座標（行番号）を記録
+    this.countries = new Map();
+    this.worldmap = [];
+    this.dirtyRows = new Set();
+    this.lastError = null;
 
-    // 起動時にSupabaseからデータを復元し、1分タイマーをセット
     ctx.blockConcurrencyWhile(async () => {
       await this.loadFromSupabase();
       const currentAlarm = await ctx.storage.getAlarm();
@@ -29,71 +29,174 @@ export class GameWorld extends DurableObject {
     });
   }
 
-  // /start-world へのアクセス応答
-  async fetch() {
-        const url = new URL(request.url);
+  // Worker本体からの内部呼び出し窓口
+  async fetch(request) {
+    const url = new URL(request.url);
 
-    // マップ全体と国一覧をJSONで返す
+    // マップが空なら再読み込みを試す
+    if (this.worldmap.length === 0) {
+      await this.loadFromSupabase();
+    }
+
+    // マップと国一覧をJSONで返す
     if (url.pathname === "/map") {
       return Response.json({
         worldmap: this.worldmap,
         countries: Array.from(this.countries.values()),
       });
     }
+
+    // /start-world への応答（読み込み行数とエラー状況を表示）
     return new Response(
-      `OK. Loaded ${this.countries.size} countries and ${this.worldmap.length} map rows.`
+      `OK. Loaded ${this.countries.size} countries and ${this.worldmap.length} map rows. Error: ${this.lastError || "なし"}`
     );
   }
 
-  // 1分ごとに自動実行されるメイン処理
+  // 1分ごとに自動実行される処理
   async alarm() {
     try {
-      // ① ここでゲーム内の毎分計算（国の処理・マップの書き換え）を行う
       this.updateGameLogic();
-
-      // ② Supabaseの countries と world_map（変化した行のみ）へ書き込み
       await this.saveCountriesToSupabase();
       await this.saveDirtyMapRowsToSupabase();
     } catch (err) {
       console.error("毎分処理エラー:", err);
     } finally {
-      // ③ 必ず次の1分後（60,000ミリ秒後）のアラームを再セット
       await this.ctx.storage.setAlarm(Date.now() + 60_000);
     }
   }
 
-  // 起動時にSupabaseから countries と world_map の両方を読み込む
+  // Supabaseから countries と world_map を読み込む
   async loadFromSupabase() {
     const headers = {
       "apikey": this.env.SUPABASE_SERVICE_KEY,
       "Authorization": `Bearer ${this.env.SUPABASE_SERVICE_KEY}`,
     };
 
-    // 1. countries テーブルの読み込み
-    const countriesRes = await fetch(
-      `${this.env.SUPABASE_URL}/rest/v1/countries?select=*`,
-      { headers }
-    );
-    if (countriesRes.ok) {
-      const countryRows = await countriesRes.json();
-      this.countries.clear();
-      for (const row of countryRows) {
-        this.countries.set(row.id, row);
+    try {
+      // 1. countries テーブルの読み込み
+      const countriesRes = await fetch(
+        `${this.env.SUPABASE_URL}/rest/v1/countries?select=*`,
+        { headers }
+      );
+      if (countriesRes.ok) {
+        const countryRows = await countriesRes.json();
+        this.countries.clear();
+        for (const row of countryRows) {
+          this.countries.set(row.id, row);
+        }
+      } else {
+        this.lastError = `countries読込失敗(${countriesRes.status}): ${await countriesRes.text()}`;
       }
-    }
 
-    // 2. world_map テーブルの読み込み（yの昇順で100行）
-    const mapRes = await fetch(
-      `${this.env.SUPABASE_URL}/rest/v1/world_map?select=y,cols&order=y.asc`,
-      { headers }
-    );
-    if (mapRes.ok) {
-      const mapRows = await mapRes.json();
-      this.worldmap = mapRows.map((row) => row.cols);
+      // 2. world_map テーブルの読み込み（yの昇順で100行）
+      const mapRes = await fetch(
+        `${this.env.SUPABASE_URL}/rest/v1/world_map?select=y,cols&order=y.asc`,
+        { headers }
+      );
+      if (mapRes.ok) {
+        const mapRows = await mapRes.json();
+        this.worldmap = mapRows.map((row) => row.cols);
+        if (this.worldmap.length > 0) {
+          this.lastError = null;
+        }
+      } else {
+        this.lastError = `world_map読込失敗(${mapRes.status}): ${await mapRes.text()}`;
+      }
+    } catch (e) {
+      this.lastError = `通信例外: ${e.message}`;
     }
   }
 
-  // マップの1マスを書き換えるときの便利関数（変化したY行を自動記録）
+  // 新規アカウント作成時に重複しないcountryidを自動採番し、3×3の初期領土を発生させる
+  async foundNewCountry(userId, countryName) {
+    if (!this.worldmap || this.worldmap.length === 0) {
+      await this.loadFromSupabase();
+    }
+    if (!this.worldmap || this.worldmap.length === 0) {
+      throw new Error(`マップデータが空です (${this.lastError || "world_mapが0行"})`);
+    }
+
+    // 未使用の countryid（1〜255）を自動決定
+    const usedIds = new Set();
+    for (const c of this.countries.values()) {
+      usedIds.add(Number(c.countryid));
+    }
+
+    let assignedCountryId = null;
+    for (let id = 1; id <= 255; id++) {
+      if (!usedIds.has(id)) {
+        assignedCountryId = id;
+        break;
+      }
+    }
+    if (assignedCountryId === null) {
+      throw new Error("参加上限（255カ国）に達しています");
+    }
+
+    // 他国の領土と被らないランダムな中心座標 (cx, cy) を探す（1〜98）
+    let cx = 50, cy = 50;
+    let found = false;
+
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const rx = Math.floor(Math.random() * 98) + 1;
+      const ry = Math.floor(Math.random() * 98) + 1;
+
+      let isEmpty = true;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const tile = this.worldmap[ry + dy]?.[rx + dx];
+          if (!tile || tile.slice(1, 3) !== "00") {
+            isEmpty = false;
+            break;
+          }
+        }
+        if (!isEmpty) break;
+      }
+
+      if (isEmpty) {
+        cx = rx;
+        cy = ry;
+        found = true;
+        break;
+      }
+    }
+
+    if (!found) {
+      throw new Error("マップに空き地がありません");
+    }
+
+    const ownerHex = (assignedCountryId & 0xFF).toString(16).toUpperCase().padStart(2, "0");
+
+    // 3×3マスの領土を塗り替える
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const tx = cx + dx;
+        const ty = cy + dy;
+        const currentTile = this.worldmap[ty][tx];
+        const terrainHex = currentTile.slice(0, 1);
+        const unitHex = (dx === 0 && dy === 0) ? "01" : "00";
+
+        this.setTile(tx, ty, `${terrainHex}${ownerHex}${unitHex}`);
+      }
+    }
+
+    this.countries.set(userId, {
+      id: userId,
+      countryname: countryName || `${userId}の国`,
+      countryid: assignedCountryId,
+      shutox: cx,
+      shutoy: cy,
+      shutohp: 100,
+      updated_at: new Date().toISOString(),
+    });
+
+    return {
+      countryid: assignedCountryId,
+      shutox: cx,
+      shutoy: cy,
+    };
+  }
+
   setTile(x, y, hexValue) {
     if (this.worldmap[y] && this.worldmap[y][x] !== hexValue) {
       this.worldmap[y][x] = hexValue;
@@ -101,20 +204,13 @@ export class GameWorld extends DurableObject {
     }
   }
 
-  // 毎分のゲーム更新処理（ここにルールを書いていきます）
   updateGameLogic() {
     const now = new Date().toISOString();
     for (const country of this.countries.values()) {
-      // 例：首都HPを回復させるなど
-      // country.shutohp += 1;
       country.updated_at = now;
     }
-
-    // マップを書き換えるときは以下のように setTile を使うと自動でSupabaseに保存されます
-    // 例: this.setTile(10, 20, "10F20");
   }
 
-  // Supabaseの countries テーブルへ書き込み
   async saveCountriesToSupabase() {
     const rowsToSave = Array.from(this.countries.values());
     if (rowsToSave.length === 0) return;
@@ -135,7 +231,6 @@ export class GameWorld extends DurableObject {
     }
   }
 
-  // Supabaseの world_map テーブルへ（変化したY行だけ）書き込み
   async saveDirtyMapRowsToSupabase() {
     if (this.dirtyRows.size === 0) return;
 
@@ -163,205 +258,19 @@ export class GameWorld extends DurableObject {
 
     if (response.ok) {
       this.dirtyRows.clear();
-                localStorage.setItem("myUserId", id);
-          localStorage.setItem("myCountryId", data.territory.countryid);
-          localStorage.setItem("myShutoX", data.territory.shutox);
-          localStorage.setItem("myShutoY", data.territory.shutoy);
-
-          // game.html へ移動
-          window.location.href = "game.html";
     } else {
       throw new Error(`world_map保存失敗: ${await response.text()}`);
     }
   }
-
-
-    // 新規アカウント作成時に重複しないcountryidを自動採番し、3×3の初期領土を発生させる
-  async foundNewCountry(userId, countryName) {
-        if (!this.worldmap || this.worldmap.length === 0) {
-      await this.loadFromSupabase();
-    }
-    if (!this.worldmap || this.worldmap.length === 0) {
-      throw new Error("Supabaseからworld_mapを読み込めませんでした（データ0件またはAPIキーを確認してください）");
-    }
-    // 0. すでに使われている countryid を集めて、未使用の番号（1〜255）を自動決定
-    const usedIds = new Set();
-    for (const c of this.countries.values()) {
-      usedIds.add(Number(c.countryid));
-    }
-
-    let assignedCountryId = null;
-    for (let id = 1; id <= 255; id++) {
-      if (!usedIds.has(id)) {
-        assignedCountryId = id;
-        break;
-      }
-    }
-
-    if (assignedCountryId === null) {
-      throw new Error("参加上限（255カ国）に達しています");
-    }
-
-    // 1. 他国の領土と被らないランダムな中心座標 (cx, cy) を探す（1〜98）
-    let cx = 50, cy = 50;
-    let found = false;
-
-    for (let attempt = 0; attempt < 200; attempt++) {
-      const rx = Math.floor(Math.random() * 98) + 1;
-      const ry = Math.floor(Math.random() * 98) + 1;
-
-      let isEmpty = true;
-      for (let dy = -1; dy <= 1; dy++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          const tile = this.worldmap[ry + dy]?.[rx + dx];
-          if (!tile || tile.slice(1, 3) !== "00") {
-            isEmpty = false;
-            break;
-          }
-        }
-        if (!isEmpty) break;
-      }
-
-      if (isEmpty) {
-        cx = rx;
-        cy = ry;
-        found = true;
-        break;
-      }
-    }
-
-    if (!found) {
-      throw new Error("マップに空き地がありません");
-    }
-
-    // 2. 自動採番した countryid（1〜255）を2桁の16進数に変換（例: 1 -> "01", 15 -> "0F"）
-    const ownerHex = (assignedCountryId & 0xFF).toString(16).toUpperCase().padStart(2, "0");
-
-    // 3. 3×3マスの領土を塗り替える
-    for (let dy = -1; dy <= 1; dy++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        const tx = cx + dx;
-        const ty = cy + dy;
-        const currentTile = this.worldmap[ty][tx];
-        const terrainHex = currentTile.slice(0, 1);
-        const unitHex = (dx === 0 && dy === 0) ? "01" : "00";
-
-        this.setTile(tx, ty, `${terrainHex}${ownerHex}${unitHex}`);
-      }
-    }
-
-    // 4. countries マップに新しい国データを追加
-    this.countries.set(userId, {
-      id: userId,
-      countryname: countryName || `${userId}の国`,
-      countryid: assignedCountryId,
-      shutox: cx,
-      shutoy: cy,
-      shutohp: 100,
-      updated_at: new Date().toISOString(),
-    });
-
-    return {
-      countryid: assignedCountryId,
-      shutox: cx,
-      shutoy: cy,
-    };
-  }
-  // 新規アカウント作成時に重複しないcountryidを自動採番し、3×3の初期領土を発生させる
-  async foundNewCountry(userId, countryName) {
-    // 0. すでに使われている countryid を集めて、未使用の番号（1〜255）を自動決定
-    const usedIds = new Set();
-    for (const c of this.countries.values()) {
-      usedIds.add(Number(c.countryid));
-    }
-
-    let assignedCountryId = null;
-    for (let id = 1; id <= 255; id++) {
-      if (!usedIds.has(id)) {
-        assignedCountryId = id;
-        break;
-      }
-    }
-
-    if (assignedCountryId === null) {
-      throw new Error("参加上限（255カ国）に達しています");
-    }
-
-    // 1. 他国の領土と被らないランダムな中心座標 (cx, cy) を探す（1〜98）
-    let cx = 50, cy = 50;
-    let found = false;
-
-    for (let attempt = 0; attempt < 200; attempt++) {
-      const rx = Math.floor(Math.random() * 98) + 1;
-      const ry = Math.floor(Math.random() * 98) + 1;
-
-      let isEmpty = true;
-      for (let dy = -1; dy <= 1; dy++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          const tile = this.worldmap[ry + dy]?.[rx + dx];
-          if (!tile || tile.slice(1, 3) !== "00") {
-            isEmpty = false;
-            break;
-          }
-        }
-        if (!isEmpty) break;
-      }
-
-      if (isEmpty) {
-        cx = rx;
-        cy = ry;
-        found = true;
-        break;
-      }
-    }
-
-    if (!found) {
-      throw new Error("マップに空き地がありません");
-    }
-
-    // 2. 自動採番した countryid（1〜255）を2桁の16進数に変換（例: 1 -> "01", 15 -> "0F"）
-    const ownerHex = (assignedCountryId & 0xFF).toString(16).toUpperCase().padStart(2, "0");
-
-    // 3. 3×3マスの領土を塗り替える
-    for (let dy = -1; dy <= 1; dy++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        const tx = cx + dx;
-        const ty = cy + dy;
-        const currentTile = this.worldmap[ty][tx];
-        const terrainHex = currentTile.slice(0, 1);
-        const unitHex = (dx === 0 && dy === 0) ? "01" : "00";
-
-        this.setTile(tx, ty, `${terrainHex}${ownerHex}${unitHex}`);
-      }
-    }
-
-    // 4. countries マップに新しい国データを追加
-    this.countries.set(userId, {
-      id: userId,
-      countryname: countryName || `${userId}の国`,
-      countryid: assignedCountryId,
-      shutox: cx,
-      shutoy: cy,
-      shutohp: 100,
-      updated_at: new Date().toISOString(),
-    });
-
-    return {
-      countryid: assignedCountryId,
-      shutox: cx,
-      shutoy: cy,
-    };
-  }
-
 }
 
 // ==========================================
-// 2. Worker本体（API窓口）
+// 2. Worker本体（外部からのアクセス窓口）
 // ==========================================
 export default {
   async fetch(request, env) {
     const corsHeaders = {
-      "Access-Control-Allow-Origin": "https://teggunagemo.github.io",
+      "Access-Control-Allow-Origin": "https://github.io",
       "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type",
     };
@@ -373,7 +282,6 @@ export default {
     const url = new URL(request.url);
 
     // ① アカウント登録（POST /register）
-    // ① アカウント登録（重複しないcountryidを自動採番 ＋ 3×3領土発生 ＋ D1へ保存）
     if (url.pathname === "/register" && request.method === "POST") {
       try {
         const { id, password, countryname } = await request.json();
@@ -385,7 +293,6 @@ export default {
           );
         }
 
-        // 先にD1でIDの重複チェックを行う
         const existingUser = await env.DB.prepare(
           "SELECT id FROM account WHERE id = ?"
         )
@@ -399,7 +306,6 @@ export default {
           );
         }
 
-        // 1. Durable Objectで重複しないcountryidを自動採番し、3×3の初期領土を生成
         const worldId = env.GAME_WORLD.idFromName("main-world");
         const stub = env.GAME_WORLD.get(worldId);
         const territory = await stub.foundNewCountry(
@@ -407,7 +313,6 @@ export default {
           countryname || `${id}の国`
         );
 
-        // 2. 発行された countryid と一緒にD1のaccountテーブルへ保存
         const hashedPassword = await hashPassword(password);
         await env.DB.prepare(
           "INSERT INTO account (id, password, countryid) VALUES (?, ?, ?)"
@@ -427,20 +332,23 @@ export default {
       }
     }
 
-
-    // ② Durable Objectの毎分タイマーを起動（GET /start-world）
+    // ② Durable Objectの起動・状態確認（GET /start-world）
     if (url.pathname === "/start-world") {
-          // ③ 現在の100×100マップと国一覧を取得（GET /map）
+      const id = env.GAME_WORLD.idFromName("main-world");
+      const stub = env.GAME_WORLD.get(id);
+      const res = await stub.fetch(request);
+      const text = await res.text();
+      return new Response(text, { headers: corsHeaders });
+    }
+
+    // ③ 100×100マップと国一覧の取得（GET /map）
     if (url.pathname === "/map" && request.method === "GET") {
       const id = env.GAME_WORLD.idFromName("main-world");
       const stub = env.GAME_WORLD.get(id);
       const res = await stub.fetch(request);
       const data = await res.json();
-      return Response.json(data, { headers: corsHeaders });
-    }
-
-    }
-
-    return new Response("Not Found", { status: 404, headers: corsHeaders });
-  },
+return Response.json(data, { headers: corsHeaders });
+}
+return new Response("Not Found", { status: 404, headers: corsHeaders });
+},
 };
