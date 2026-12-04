@@ -270,7 +270,7 @@ export class GameWorld extends DurableObject {
 export default {
   async fetch(request, env) {
     const corsHeaders = {
-      "Access-Control-Allow-Origin": "https://github.io",
+      "Access-Control-Allow-Origin": "https://teggunagemo.github.io",
       "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type",
     };
