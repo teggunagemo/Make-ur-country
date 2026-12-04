@@ -162,6 +162,12 @@ export class GameWorld extends DurableObject {
 
     // 新規アカウント作成時に重複しないcountryidを自動採番し、3×3の初期領土を発生させる
   async foundNewCountry(userId, countryName) {
+        if (!this.worldmap || this.worldmap.length === 0) {
+      await this.loadFromSupabase();
+    }
+    if (!this.worldmap || this.worldmap.length === 0) {
+      throw new Error("Supabaseからworld_mapを読み込めませんでした（データ0件またはAPIキーを確認してください）");
+    }
     // 0. すでに使われている countryid を集めて、未使用の番号（1〜255）を自動決定
     const usedIds = new Set();
     for (const c of this.countries.values()) {
