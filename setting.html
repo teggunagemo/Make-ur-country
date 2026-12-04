@@ -21,7 +21,6 @@
   <p id="statusMessage"></p>
 
   <script>
-    // あなたのCloudflare WorkersのURLに書き換えてください
     const WORKER_URL = "https://make-ur-country.eitadesyo.workers.dev/register";
 
     const registerBtn = document.getElementById("registerBtn");
@@ -31,22 +30,17 @@
       const id = document.getElementById("userId").value.trim();
       const password = document.getElementById("userPassword").value;
 
-      // 簡易入力チェック
       if (!id || !password) {
         statusMessage.textContent = "IDとパスワードを入力してください。";
         statusMessage.style.color = "red";
         return;
       }
 
-      // 二重送信防止のためボタンを無効化
       registerBtn.disabled = true;
       statusMessage.textContent = "登録中...";
       statusMessage.style.color = "black";
 
       try {
-        // ブラウザの言語設定から国コードを取得（例: "ja-JP" -> "JP"）
-        const countryid = (navigator.language.split("-")[1] || "JP").toUpperCase();
-
         const response = await fetch(WORKER_URL, {
           method: "POST",
           headers: {
@@ -55,25 +49,39 @@
           body: JSON.stringify({
             id: id,
             password: password,
-            countryid: countryid,
           }),
         });
 
-        const data = await response.json();
+        // サーバーからの返答をまずテキストとして受け取る（エラー詳細を逃さないため）
+        const text = await response.text();
+        let data = {};
+        try {
+          data = JSON.parse(text);
+        } catch (e) {
+          throw new Error(`サーバー異常応答 (${response.status}): ${text}`);
+        }
 
         if (response.ok) {
-          statusMessage.textContent = "登録が完了しました！";
+          // 自分のID・国ID・首都座標をブラウザに保存
+          localStorage.setItem("myUserId", id);
+          localStorage.setItem("myCountryId", data.territory.countryid);
+          localStorage.setItem("myShutoX", data.territory.shutox);
+          localStorage.setItem("myShutoY", data.territory.shutoy);
+
+          statusMessage.textContent = "登録完了！マップへ移動します...";
           statusMessage.style.color = "green";
+
+          // game.html へ移動
+          window.location.href = "game.html";
         } else {
-          statusMessage.textContent = `エラー: ${data.error}`;
+          statusMessage.textContent = `エラー: ${data.error || text}`;
           statusMessage.style.color = "red";
         }
       } catch (error) {
-        statusMessage.textContent = "通信エラーが発生しました。";
+        statusMessage.textContent = `エラー詳細: ${error.message}`;
         statusMessage.style.color = "red";
         console.error(error);
       } finally {
-        // ボタンを再度有効化
         registerBtn.disabled = false;
       }
     });
