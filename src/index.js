@@ -28,7 +28,10 @@ export class GameWorld extends DurableObject {
       }
     });
   }
-  getCountryByUserId(userId) {
+  async getCountryByUserId(userId) {
+    if (this.countries.size === 0) {
+      await this.loadFromSupabase();
+    }
     return this.countries.get(userId) || null;
   }
   // Worker本体からの内部呼び出し窓口
@@ -334,23 +337,7 @@ export default {
       }
     }
 
-    // ② Durable Objectの起動・状態確認（GET /start-world）
-    if (url.pathname === "/start-world") {
-      const id = env.GAME_WORLD.idFromName("main-world");
-      const stub = env.GAME_WORLD.get(id);
-      const res = await stub.fetch(request);
-      const text = await res.text();
-      return new Response(text, { headers: corsHeaders });
-    }
-
-    // ③ 100×100マップと国一覧の取得（GET /map）
-    if (url.pathname === "/map" && request.method === "GET") {
-      const id = env.GAME_WORLD.idFromName("main-world");
-      const stub = env.GAME_WORLD.get(id);
-      const res = await stub.fetch(request);
-      const data = await res.json();
-return Response.json(data, { headers: corsHeaders });
-        // ログイン認証（POST /login）
+    // ② ログイン認証（POST /login）
     if (url.pathname === "/login" && request.method === "POST") {
       try {
         const { id, password } = await request.json();
@@ -362,14 +349,12 @@ return Response.json(data, { headers: corsHeaders });
           );
         }
 
-        // 1. D1のaccountテーブルからIDに一致するユーザーを取得
         const user = await env.DB.prepare(
           "SELECT id, password, countryid FROM account WHERE id = ?"
         )
           .bind(id)
           .first();
 
-        // ユーザーが存在しない場合
         if (!user) {
           return Response.json(
             { error: "IDまたはパスワードが間違っています" },
@@ -377,7 +362,6 @@ return Response.json(data, { headers: corsHeaders });
           );
         }
 
-        // 2. 入力されたパスワードをハッシュ化してD1のハッシュ値と照合
         const hashedInput = await hashPassword(password);
         if (hashedInput !== user.password) {
           return Response.json(
@@ -386,7 +370,6 @@ return Response.json(data, { headers: corsHeaders });
           );
         }
 
-        // 3. Durable Objectから最新の首都座標（shutox, shutoy）を取得
         const worldId = env.GAME_WORLD.idFromName("main-world");
         const stub = env.GAME_WORLD.get(worldId);
         const country = await stub.getCountryByUserId(id);
@@ -410,7 +393,25 @@ return Response.json(data, { headers: corsHeaders });
         );
       }
     }
-}
-return new Response("Not Found", { status: 404, headers: corsHeaders });
-},
+
+    // ③ Durable Objectの起動・状態確認（GET /start-world）
+    if (url.pathname === "/start-world") {
+      const id = env.GAME_WORLD.idFromName("main-world");
+      const stub = env.GAME_WORLD.get(id);
+      const res = await stub.fetch(request);
+      const text = await res.text();
+      return new Response(text, { headers: corsHeaders });
+    }
+
+    // ④ 100×100マップと国一覧の取得（GET /map）
+    if (url.pathname === "/map" && request.method === "GET") {
+      const id = env.GAME_WORLD.idFromName("main-world");
+      const stub = env.GAME_WORLD.get(id);
+      const res = await stub.fetch(request);
+      const data = await res.json();
+      return Response.json(data, { headers: corsHeaders });
+    }
+
+    return new Response("Not Found", { status: 404, headers: corsHeaders });
+  },
 };
