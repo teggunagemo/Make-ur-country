@@ -5,18 +5,74 @@
   <title>Make ur country - ログイン</title>
 </head>
 <body>
+  <h2>Make ur country - ログイン</h2>
 
-  <button id="login-btn">新規で登録する</button>
+  <div>
+    <label>ID: <input type="text" id="loginId" placeholder="プレイヤーID"></label>
+  </div>
+  <div>
+    <label>パスワード: <input type="password" id="loginPassword" placeholder="パスワード"></label>
+  </div>
+  <div>
+    <button id="loginBtn">ログイン</button>
+  </div>
+
+  <p id="statusMessage"></p>
+
+  <hr>
+  <p><a href="setting.html">新規で登録する</a></p>
 
   <script>
+    const WORKER_URL = "https://workers.dev";
+    const loginBtn = document.getElementById("loginBtn");
+    const statusMessage = document.getElementById("statusMessage");
 
+    loginBtn.addEventListener("click", async () => {
+      const id = document.getElementById("loginId").value.trim();
+      const password = document.getElementById("loginPassword").value;
 
-    // ログインボタン処理
-    document.getElementById('login-btn').addEventListener('click', () => {
+      if (!id || !password) {
+        statusMessage.textContent = "IDとパスワードを入力してください。";
+        statusMessage.style.color = "red";
+        return;
+      }
 
-      window.location.href = `./setting.html`;
+      loginBtn.disabled = true;
+      statusMessage.textContent = "ログイン中...";
+      statusMessage.style.color = "black";
+
+      try {
+        const response = await fetch(`${WORKER_URL}/login`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id, password }),
+        });
+
+        const data = await response.json();
+
+        if (response.ok) {
+          // game.html が読み込むのと同じキー名で localStorage に保存
+          localStorage.setItem("myUserId", data.user.id);
+          localStorage.setItem("myCountryId", data.user.countryid);
+          localStorage.setItem("myShutoX", data.user.shutox);
+          localStorage.setItem("myShutoY", data.user.shutoy);
+
+          statusMessage.textContent = "ログイン成功！マップへ移動します...";
+          statusMessage.style.color = "green";
+
+          window.location.href = "game.html";
+        } else {
+          statusMessage.textContent = `エラー: ${data.error}`;
+          statusMessage.style.color = "red";
+        }
+      } catch (err) {
+        statusMessage.textContent = "通信エラーが発生しました。";
+        statusMessage.style.color = "red";
+        console.error(err);
+      } finally {
+        loginBtn.disabled = false;
+      }
     });
   </script>
-
 </body>
 </html>
