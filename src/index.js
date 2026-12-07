@@ -348,6 +348,66 @@ export default {
       const res = await stub.fetch(request);
       const data = await res.json();
 return Response.json(data, { headers: corsHeaders });
+        // ログイン認証（POST /login）
+    if (url.pathname === "/login" && request.method === "POST") {
+      try {
+        const { id, password } = await request.json();
+
+        if (!id || !password) {
+          return Response.json(
+            { error: "IDとパスワードを入力してください" },
+            { status: 400, headers: corsHeaders }
+          );
+        }
+
+        // 1. D1のaccountテーブルからIDに一致するユーザーを取得
+        const user = await env.DB.prepare(
+          "SELECT id, password, countryid FROM account WHERE id = ?"
+        )
+          .bind(id)
+          .first();
+
+        // ユーザーが存在しない場合
+        if (!user) {
+          return Response.json(
+            { error: "IDまたはパスワードが間違っています" },
+            { status: 401, headers: corsHeaders }
+          );
+        }
+
+        // 2. 入力されたパスワードをハッシュ化してD1のハッシュ値と照合
+        const hashedInput = await hashPassword(password);
+        if (hashedInput !== user.password) {
+          return Response.json(
+            { error: "IDまたはパスワードが間違っています" },
+            { status: 401, headers: corsHeaders }
+          );
+        }
+
+        // 3. Durable Objectから最新の首都座標（shutox, shutoy）を取得
+        const worldId = env.GAME_WORLD.idFromName("main-world");
+        const stub = env.GAME_WORLD.get(worldId);
+        const country = await stub.getCountryByUserId(id);
+
+        return Response.json(
+          {
+            success: true,
+            user: {
+              id: user.id,
+              countryid: user.countryid,
+              shutox: country ? country.shutox : -1,
+              shutoy: country ? country.shutoy : -1,
+            },
+          },
+          { status: 200, headers: corsHeaders }
+        );
+      } catch (err) {
+        return Response.json(
+          { error: "ログイン処理中にエラーが発生しました" },
+          { status: 500, headers: corsHeaders }
+        );
+      }
+    }
 }
 return new Response("Not Found", { status: 404, headers: corsHeaders });
 },
