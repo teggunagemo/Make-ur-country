@@ -28,7 +28,9 @@ export class GameWorld extends DurableObject {
       }
     });
   }
-
+  getCountryByUserId(userId) {
+    return this.countries.get(userId) || null;
+  }
   // Worker本体からの内部呼び出し窓口
   async fetch(request) {
     const url = new URL(request.url);
